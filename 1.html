@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <title>临时安排 - 日期前置版本</title>
+  <!-- 引入 Element UI 样式 -->
+  <link rel="stylesheet" href="https://unpkg.com/element-ui/lib/theme-chalk/index.css">
+  <style>
+    body {
+      font-family: "Helvetica Neue", Helvetica, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "微软雅黑", Arial, sans-serif;
+      background-color: #f0f2f5;
+      padding: 20px;
+    }
+    
+    .demo-container {
+      background: #fff;
+      padding: 20px;
+      border-radius: 4px;
+      margin: 0 auto;
+      max-width: 1000px; /* 稍微加宽以适应列宽调整 */
+      box-shadow: 0 2px 12px 0 rgba(0,0,0,0.1);
+    }
+
+    .section-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 15px;
+      margin-top: 10px;
+    }
+
+    .check-title {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 16px;
+      color: #303133;
+    }
+
+    .icon-rest { color: #f56c6c; font-weight: bold; }
+    .icon-rest-text { color: #303133; } /* 标题文字保持深色 */
+    
+    .icon-duty { color: #67c23a; font-weight: bold; }
+
+    .section-block { margin-bottom: 30px; }
+    
+    .task-tags { margin-top: 6px; }
+    .el-tag { margin-right: 5px; }
+    
+    .dialog-footer {
+      text-align: right;
+      margin-top: 20px;
+    }
+
+    /* 删除按钮样式 */
+    .delete-btn {
+      color: #F56C6C;
+      font-size: 16px;
+      vertical-align: middle;
+    }
+    .delete-btn:hover {
+      color: #ff4949;
+    }
+
+    /* 错误文字样式 */
+    .row-error-msg {
+      color: #f56c6c;
+      font-size: 12px;
+      margin-left: 8px;
+      vertical-align: middle;
+      display: inline-block;
+      line-height: normal;
+    }
+  </style>
+</head>
+<body>
+
+<div id="app">
+  <div class="demo-container">
+    <h3 style="margin-top: 0; margin-bottom: 20px; text-align: center;">临时安排 - {{ currentUserName }}</h3>
+
+    <!-- 版块一：我休息 > 任务转出 -->
+    <div class="section-block">
+      <div class="section-header">
+        <div class="check-title">
+          <i class="el-icon-position icon-rest"></i>
+          <span class="text"><b>我休息 > 我的任务被谁接管</b></span>
+        </div>
+        <el-button type="primary" size="small" icon="el-icon-plus" @click="addRestArrangement">
+          新增休息安排
+        </el-button>
+      </div>
+
+      <el-table :data="form.restArrangements" style="width: 100%" border size="small">
+        
+        <!-- 1. 日期列移到最前 -->
+        <el-table-column label="日期" width="300">
+          <template slot-scope="scope">
+            <div v-if="scope.row.isRange">
+               <el-time-picker is-range v-model="scope.row.timeRange" range-separator="至" start-placeholder="开始" end-placeholder="结束" size="small" style="width: 100%"></el-time-picker>
+            </div>
+            <div v-else>
+               <el-date-picker v-model="scope.row.date" type="date" placeholder="选择日期" size="small" format="yyyy-MM-dd (周E)" value-format="yyyy-MM-dd" style="width: 100%"> </el-date-picker>
+            </div>
+          </template>
+        </el-table-column>
+
+        <el-table-column label="接管人" width="160">
+          <template slot-scope="scope">
+            <el-select v-model="scope.row.successorId" placeholder="请选择" size="small" style="width: 100%;">
+              <el-option label="李小狼" value="1"></el-option>
+              <el-option label="木之本樱" value="2"></el-option>
+            </el-select>
+          </template>
+        </el-table-column>
+        
+        <el-table-column label="接管任务">
+           <template slot-scope="scope">
+             <el-select v-model="scope.row.taskType" placeholder="选择任务" size="small" style="width: 100%">
+               <el-option label="默认全部任务" value="all"></el-option>
+               <el-option label="部分任务 (找货)" value="part"></el-option>
+             </el-select>
+             <div v-if="scope.row.taskType === 'part'" class="task-tags">
+               <el-tag size="mini" type="info">找货任务</el-tag>
+               <el-tag size="mini" type="info">+2</el-tag>
+             </div>
+           </template>
+        </el-table-column>
+
+        <el-table-column label="操作" width="180">
+          <template slot-scope="scope">
+            <el-button type="text" icon="el-icon-delete" class="delete-btn" @click="removeRestArrangement(scope.$index)"></el-button>
+            <span v-if="scope.row.errorMsg" class="row-error-msg"><i class="el-icon-warning-outline"></i> {{ scope.row.errorMsg }}</span>
+          </template>
+        </el-table-column>
+      </el-table>
+    </div>
+
+    <el-divider></el-divider>
+
+    <!-- 版块二：我值班 -> 接管任务 -->
+    <div class="section-block">
+      <div class="section-header">
+        <div class="check-title">
+          <i class="el-icon-user-solid icon-duty"></i>
+          <span class="text"><b>我值班 -> 我接管了谁的任务</b></span>
+        </div>
+        <el-button type="success" plain size="small" icon="el-icon-plus" @click="addDutyArrangement">
+          新增接管安排
+        </el-button>
+      </div>
+
+      <el-table :data="form.dutyArrangements" style="width: 100%" border size="small">
+        
+        <!-- 1. 日期列移到最前 -->
+        <el-table-column label="日期" width="300">
+           <template slot-scope="scope">
+             <el-date-picker v-model="scope.row.date" type="date" placeholder="选择日期" size="small" format="yyyy-MM-dd (周E)" value-format="yyyy-MM-dd" style="width: 100%"> </el-date-picker>
+           </template>
+        </el-table-column>
+
+        <el-table-column label="被接管人" width="160">
+          <template slot-scope="scope">
+            <el-select v-model="scope.row.predecessorId" placeholder="请选择同事" size="small" style="width: 100%;">
+               <el-option label="李小狼" value="1"></el-option>
+               <el-option label="大道寺知世" value="3"></el-option>
+            </el-select>
+          </template>
+        </el-table-column>
+        
+        <el-table-column label="接管任务">
+           <template slot-scope="scope">
+              <el-select v-model="scope.row.taskType" placeholder="默认全部接管" size="small" style="width: 100%">
+                 <el-option label="默认全部接管" value="all"></el-option>
+                 <el-option label="指定任务" value="part"></el-option>
+              </el-select>
+           </template>
+        </el-table-column>
+
+        <el-table-column label="操作" width="180">
+          <template slot-scope="scope">
+            <el-button type="text" icon="el-icon-delete" class="delete-btn" @click="removeDutyArrangement(scope.$index)"></el-button>
+            <span v-if="scope.row.errorMsg" class="row-error-msg"><i class="el-icon-warning-outline"></i> {{ scope.row.errorMsg }}</span>
+          </template>
+        </el-table-column>
+      </el-table>
+    </div>
+
+    <div class="dialog-footer">
+      <el-button type="warning" plain @click="simulateError">⚠️ 模拟校验报错</el-button>
+      <el-button plain @click="resetForm">重 置</el-button>
+      <el-button type="primary" @click="handleSave">保 存</el-button>
+    </div>
+  </div>
+</div>
+
+<script src="https://unpkg.com/vue@2/dist/vue.js"></script>
+<script src="https://unpkg.com/element-ui/lib/index.js"></script>
+
+<script>
+  new Vue({
+    el: '#app',
+    data() {
+      return {
+        currentUserName: '王小虎',
+        form: {
+          restArrangements: [
+            {
+              successorId: '1',
+              taskType: 'part',
+              date: '2025-12-25',
+              isRange: false,
+              errorMsg: '值班任务已存在' // 为了对应截图效果，默认展示一个错误
+            }
+          ],
+          dutyArrangements: [
+             {
+              predecessorId: '3',
+              taskType: 'all',
+              date: '2025-12-26',
+              errorMsg: ''
+             },
+             {
+              predecessorId: '',
+              taskType: 'all',
+              date: '',
+              errorMsg: ''
+             }
+          ]
+        }
+      };
+    },
+    methods: {
+      addRestArrangement() {
+        this.form.restArrangements.push({
+          successorId: '', taskType: 'all', date: '', timeRange: [], isRange: false, errorMsg: ''
+        });
+      },
+      removeRestArrangement(index) {
+        this.form.restArrangements.splice(index, 1);
+      },
+      addDutyArrangement() {
+        this.form.dutyArrangements.push({
+          predecessorId: '', taskType: 'all', date: '', errorMsg: ''
+        });
+      },
+      removeDutyArrangement(index) {
+        this.form.dutyArrangements.splice(index, 1);
+      },
+      handleSave() {
+        this.clearErrors();
+        let hasError = false;
+        
+        // 简单模拟校验
+        this.form.dutyArrangements.forEach(row => {
+          if (!row.predecessorId) {
+             // 仅作演示，不阻断逻辑
+          }
+        });
+        
+        this.$message.success('保存成功！');
+        console.log("提交数据：", JSON.parse(JSON.stringify(this.form)));
+      },
+      resetForm() {
+        this.form.restArrangements = [];
+        this.form.dutyArrangements = [];
+        this.clearErrors();
+      },
+      clearErrors() {
+        this.form.restArrangements.forEach(row => this.$set(row, 'errorMsg', ''));
+        this.form.dutyArrangements.forEach(row => this.$set(row, 'errorMsg', ''));
+      },
+      simulateError() {
+         if (this.form.restArrangements.length > 0) {
+           this.$set(this.form.restArrangements[0], 'errorMsg', '日期冲突');
+        }
+        if (this.form.dutyArrangements.length > 0) {
+           this.$set(this.form.dutyArrangements[0], 'errorMsg', '值班任务已存在');
+        }
+      }
+    }
+  })
+</script>
+
+</body>
+</html>
