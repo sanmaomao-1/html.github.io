@@ -292,11 +292,11 @@ new Vue({
             if (!row.date) return; // Skip rows without date
             
             if (!grouped[row.date]) {
-                // First entry for this date
+                // First entry for this date, filter out empty or whitespace-only managers
                 grouped[row.date] = {
                     id: row.id,
                     date: row.date,
-                    managers: row.manager ? [row.manager] : [], // Array of managers, filter empty
+                    managers: (row.manager && row.manager.trim()) ? [row.manager] : [],
                     manualRestUsers: [...(row.manualRestUsers || [])],
                     manualTasks: [...(row.manualTasks || [])],
                     isVirtual: row.isVirtual,
