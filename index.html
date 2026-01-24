@@ -176,11 +176,10 @@
                     <el-date-picker v-model="scope.row.date" type="date" value-format="yyyy-MM-dd" size="mini" style="width:100%"></el-date-picker>
                 </template>
             </el-table-column>
-            <el-table-column label="值班人" width="110">
+            <el-table-column label="值班人 (自动合并同一天)" width="150">
                 <template slot-scope="scope">
-                    <el-select v-model="scope.row.manager" size="mini">
-                        <el-option v-for="u in allUsers" :key="u" :label="u" :value="u"></el-option>
-                    </el-select>
+                    <span style="font-weight: bold;">{{scope.row.manager}}</span>
+                    <el-tag v-if="scope.row.managers && scope.row.managers.length > 1" size="mini" type="info" style="margin-left: 5px;">已合并</el-tag>
                 </template>
             </el-table-column>
             <el-table-column label="被接管人 (下拉多选)" min-width="200">
@@ -269,6 +268,7 @@ new Vue({
         return this.currentStep === 1 ? '新增排班 (Step 1/2: 基础配置)' : '新增排班 (Step 2/2: 详细配置)';
     },
     finalDutyList() {
+        // First, collect all rows (manual + virtual from rest)
         let list = JSON.parse(JSON.stringify(this.manualDutyRows));
         this.restList.forEach(rest => {
             if (rest.date && rest.manager) {
@@ -285,7 +285,69 @@ new Vue({
                 }
             }
         });
-        return list.sort((a,b) => a.date > b.date ? 1 : -1);
+        
+        // Group by date and merge entries for the same day
+        const grouped = {};
+        list.forEach(row => {
+            if (!row.date) return; // Skip rows without date
+            
+            if (!grouped[row.date]) {
+                // First entry for this date
+                grouped[row.date] = {
+                    id: row.id,
+                    date: row.date,
+                    managers: [row.manager], // Array of managers
+                    manualRestUsers: [...(row.manualRestUsers || [])],
+                    manualTasks: [...(row.manualTasks || [])],
+                    isVirtual: row.isVirtual,
+                    originalRows: [row] // Keep track of original rows
+                };
+            } else {
+                // Merge with existing entry for this date
+                const existing = grouped[row.date];
+                
+                // Add manager if not already present
+                if (row.manager && !existing.managers.includes(row.manager)) {
+                    existing.managers.push(row.manager);
+                }
+                
+                // Merge manualRestUsers
+                (row.manualRestUsers || []).forEach(user => {
+                    if (!existing.manualRestUsers.includes(user)) {
+                        existing.manualRestUsers.push(user);
+                    }
+                });
+                
+                // Merge manualTasks
+                (row.manualTasks || []).forEach(task => {
+                    if (!existing.manualTasks.includes(task)) {
+                        existing.manualTasks.push(task);
+                    }
+                });
+                
+                // If any row is not virtual, the merged row is not virtual
+                if (!row.isVirtual) {
+                    existing.isVirtual = false;
+                }
+                
+                // Keep track of original rows
+                existing.originalRows.push(row);
+            }
+        });
+        
+        // Convert grouped object back to array
+        const merged = Object.values(grouped).map(item => ({
+            id: item.id,
+            date: item.date,
+            manager: item.managers.join(', '), // Join managers with comma
+            managers: item.managers, // Keep array for internal use
+            manualRestUsers: item.manualRestUsers,
+            manualTasks: item.manualTasks,
+            isVirtual: item.isVirtual,
+            originalRows: item.originalRows
+        }));
+        
+        return merged.sort((a,b) => a.date > b.date ? 1 : -1);
     }
   },
   methods: {
@@ -360,20 +422,65 @@ new Vue({
             this.$message.warning("这是根据上方休息表自动生成的关联行，请在上方删除对应的休息记录，此行将自动消失。");
             return;
         }
-        const idx = this.manualDutyRows.findIndex(r => r.id === row.id);
-        if(idx !== -1) this.manualDutyRows.splice(idx, 1);
+        
+        // For merged rows, remove all original rows
+        if (row.originalRows && row.originalRows.length > 0) {
+            row.originalRows.forEach(origRow => {
+                if (!origRow.isVirtual) {
+                    const idx = this.manualDutyRows.findIndex(r => r.id === origRow.id);
+                    if(idx !== -1) this.manualDutyRows.splice(idx, 1);
+                }
+            });
+        } else {
+            // Fallback for non-merged rows
+            const idx = this.manualDutyRows.findIndex(r => r.id === row.id);
+            if(idx !== -1) this.manualDutyRows.splice(idx, 1);
+        }
     },
     forceUpdateRow(row) {
         if(row.isVirtual) {
-            const newRow = { ...row, id: Date.now() + Math.random(), isVirtual: false };
-            this.manualDutyRows.push(newRow);
+            // For virtual rows, create a new manual row for each manager
+            const managers = row.managers || [row.manager];
+            managers.forEach(mgr => {
+                const newRow = { 
+                    id: Date.now() + Math.random(), 
+                    date: row.date,
+                    manager: mgr,
+                    manualRestUsers: [...row.manualRestUsers],
+                    manualTasks: [...row.manualTasks],
+                    isVirtual: false 
+                };
+                this.manualDutyRows.push(newRow);
+            });
         } else {
-            const idx = this.manualDutyRows.findIndex(r => r.id === row.id);
-            if(idx !== -1) this.$set(this.manualDutyRows, idx, row);
+            // For merged rows, update all original rows
+            if (row.originalRows && row.originalRows.length > 0) {
+                row.originalRows.forEach(origRow => {
+                    if (!origRow.isVirtual) {
+                        const idx = this.manualDutyRows.findIndex(r => r.id === origRow.id);
+                        if(idx !== -1) {
+                            // Update the original row with the merged data
+                            this.$set(this.manualDutyRows[idx], 'manualRestUsers', [...row.manualRestUsers]);
+                            this.$set(this.manualDutyRows[idx], 'manualTasks', [...row.manualTasks]);
+                        }
+                    }
+                });
+            } else {
+                // Fallback for non-merged rows
+                const idx = this.manualDutyRows.findIndex(r => r.id === row.id);
+                if(idx !== -1) this.$set(this.manualDutyRows, idx, row);
+            }
         }
     },
     getAutoData(row) {
-        const matches = this.restList.filter(r => r.date === row.date && r.manager === row.manager);
+        // Get all managers for this row (might be merged)
+        const managers = row.managers || [row.manager];
+        
+        // Find all rest entries that match the date and any of the managers
+        const matches = this.restList.filter(r => {
+            return r.date === row.date && managers.includes(r.manager);
+        });
+        
         let u = [], t = [];
         matches.forEach(m => {
             if(m.name && !u.includes(m.name)) u.push(m.name);
@@ -384,21 +491,51 @@ new Vue({
     batchApply(type) {
         if(!this.dutySelection.length) return;
         this.dutySelection.forEach(row => {
-            let targetRow = row.isVirtual ? null : this.manualDutyRows.find(r => r.id === row.id);
             if (row.isVirtual) {
-                targetRow = { ...row, id: Date.now() + Math.random(), isVirtual: false };
-                this.manualDutyRows.push(targetRow);
-            }
-            if (targetRow) {
-                if (type === 'users') {
-                    this.batchForm.addUsers.forEach(u => {
-                        if(!targetRow.manualRestUsers.includes(u)) targetRow.manualRestUsers.push(u);
-                    });
-                } else if (type === 'tasks') {
-                    this.batchForm.addTasks.forEach(t => {
-                        if(!targetRow.manualTasks.includes(t)) targetRow.manualTasks.push(t);
-                    });
-                }
+                // For virtual rows, create new manual rows for each manager
+                const managers = row.managers || [row.manager];
+                managers.forEach(mgr => {
+                    const targetRow = { 
+                        id: Date.now() + Math.random(), 
+                        date: row.date,
+                        manager: mgr,
+                        manualRestUsers: [],
+                        manualTasks: [],
+                        isVirtual: false 
+                    };
+                    
+                    if (type === 'users') {
+                        this.batchForm.addUsers.forEach(u => {
+                            if(!targetRow.manualRestUsers.includes(u)) targetRow.manualRestUsers.push(u);
+                        });
+                    } else if (type === 'tasks') {
+                        this.batchForm.addTasks.forEach(t => {
+                            if(!targetRow.manualTasks.includes(t)) targetRow.manualTasks.push(t);
+                        });
+                    }
+                    
+                    this.manualDutyRows.push(targetRow);
+                });
+            } else {
+                // For merged or regular rows, update all original rows
+                const rowsToUpdate = row.originalRows && row.originalRows.length > 0 
+                    ? row.originalRows.filter(r => !r.isVirtual)
+                    : [row];
+                    
+                rowsToUpdate.forEach(origRow => {
+                    let targetRow = this.manualDutyRows.find(r => r.id === origRow.id);
+                    if (targetRow) {
+                        if (type === 'users') {
+                            this.batchForm.addUsers.forEach(u => {
+                                if(!targetRow.manualRestUsers.includes(u)) targetRow.manualRestUsers.push(u);
+                            });
+                        } else if (type === 'tasks') {
+                            this.batchForm.addTasks.forEach(t => {
+                                if(!targetRow.manualTasks.includes(t)) targetRow.manualTasks.push(t);
+                            });
+                        }
+                    }
+                });
             }
         });
         this.$message.success('批量添加成功！');
@@ -425,9 +562,12 @@ new Vue({
             const finalUsers = Array.from(new Set([...autoData.users, ...row.manualRestUsers]));
             const finalTasks = Array.from(new Set([...autoData.tasks, ...row.manualTasks]));
 
+            // Handle both merged and non-merged rows
+            const managers = row.managers || [row.manager];
+
             return {
                 date: row.date,
-                managerName: row.manager,
+                managerNames: managers, // Array of managers for the same day
                 managedUsers: finalUsers,
                 dutyTasks: finalTasks
             };
@@ -435,7 +575,9 @@ new Vue({
 
         // 简单的校验逻辑示例
         for (let rest of payloadRest) {
-            const conflict = payloadDuty.find(d => d.date === rest.date && d.managerName === rest.userName);
+            const conflict = payloadDuty.find(d => 
+                d.date === rest.date && d.managerNames.includes(rest.userName)
+            );
             if (conflict) {
                 this.$message.error(`冲突警告：${rest.userName} 在 ${rest.date} 既被安排了休息，又是值班负责人！`);
                 return;
