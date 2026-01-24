@@ -79,6 +79,757 @@
     <div v-if="currentStep === 1" class="wizard-step-1">
       <div class="step-icon"><i class="el-icon-date"></i></div>
       <el-form :model="step1Form" label-width="100px" style="width: 500px; margin: 0 auto; text-align: left;">
+         <el-form-item label="选择人员">
+            <el-select v-model="step1Form.users" multiple placeholder="请选择人员" style="width:100%">
+               <el-option v-for="u in allUsers" :key="u" :label="u" :value="u"></el-option>
+            </el-select>
+         </el-form-item>
+         <el-form-item label="日期范围">
+            <el-date-picker v-model="step1Form.dateRange" type="daterange" range-separator="至" start-placeholder="开始" end-placeholder="结束" style="width:100%" value-format="yyyy-MM-dd"></el-date-picker>
+         </el-form-item>
+         <el-form-item label="配置类型">
+            <el-radio-group v-model="step1Form.type">
+               <el-radio label="duty" border>我要排班</el-radio>
+               <el-radio label="rest" border>我要休息</el-radio>
+            </el-radio-group>
+         </el-form-item>
+         <el-form-item>
+            <el-button type="primary" style="width:100%" @click="goToStep2">下一步，配置详情</el-button>
+         </el-form-item>
+      </el-form>
+      <el-alert title="提示：此处选择'排班'或'休息'，将决定下一步重点展示哪个面板。" type="warning" show-icon style="width:500px; margin: 20px auto;"></el-alert>
+    </div>
+
+    <!-- STEP 2 -->
+    <div v-if="currentStep === 2">
+        
+        <el-alert 
+            v-if="entryMode === 'batch'"
+            title="您是从列表批量进入的，系统已自动带入选中的人员和日期。"
+            type="success" show-icon :closable="false" style="margin-bottom:15px;">
+        </el-alert>
+
+        <!-- A. 休息配置面板 -->
+        <div class="section-header" style="border-color:#F56C6C; background:#fef0f0;">
+            <span style="color:#F56C6C"><i class="el-icon-coffee"></i> 休息/请假配置 (可删除)</span>
+            <el-button size="mini" type="danger" plain @click="addRestRow" icon="el-icon-plus">新增休息安排</el-button>
+        </div>
+        
+        <!-- >>> 1. 休息面板：批量操作栏 (还原截图) <<< -->
+        <div class="batch-toolbar">
+            <span class="batch-label">批量操作：</span>
+            <el-select v-model="restBatch.manager" clearable size="small" placeholder="统一接管人" style="width:160px">
+                <el-option v-for="u in allUsers" :key="u" :label="u" :value="u"></el-option>
+            </el-select>
+            <el-select v-model="restBatch.tasks" multiple collapse-tags allow-create filterable default-first-option clearable size="small" placeholder="统一接管任务" style="width:200px">
+                 <el-option value="找货任务">找货任务</el-option>
+                 <el-option value="审批任务">审批任务</el-option>
+            </el-select>
+            <el-button type="primary" plain size="small" icon="el-icon-document-copy" @click="handleRestBatchApply">一键复用</el-button>
+            <span style="color:#909399; font-size:12px; margin-left: auto;">选中 {{restSelection.length}} 行</span>
+        </div>
+
+        <el-table :data="restList" border size="small" style="margin-bottom:20px;" @selection-change="val => restSelection = val" :span-method="restSpanMethod">
+            <el-table-column type="selection" width="45"></el-table-column>
+            <el-table-column label="日期" width="140">
+                <template slot-scope="scope">
+                    <el-date-picker 
+                        v-model="scope.row.date" 
+                        type="date" 
+                        value-format="yyyy-MM-dd" 
+                        size="mini" 
+                        style="width:100%"
+                        @focus="captureState(scope.row)"
+                        @change="handleRestGroupUpdate(scope.row, 'date')">
+                    </el-date-picker>
+                </template>
+            </el-table-column>
+            <el-table-column label="被接管人 (休息者)" width="140">
+                <template slot-scope="scope">
+                    <div style="text-align:center">
+                        <el-select 
+                            v-model="scope.row.name" 
+                            size="mini" 
+                            placeholder="请选择"
+                            @focus="captureState(scope.row)"
+                            @change="handleRestGroupUpdate(scope.row, 'name')"
+                            style="margin-bottom:5px">
+                            <el-option v-for="u in allUsers" :key="u" :label="u" :value="u"></el-option>
+                        </el-select>
+                        <el-button type="text" icon="el-icon-plus" size="mini" @click="splitRestRow(scope.$index, scope.row)">添加</el-button>
+                    </div>
+                </template>
+            </el-table-column>
+            <el-table-column label="接管人" width="150">
+                <template slot-scope="scope">
+                    <el-select v-model="scope.row.manager" size="mini" filterable placeholder="选择接管人">
+                        <el-option v-for="u in allUsers" :key="u" :label="u" :value="u"></el-option>
+                    </el-select>
+                </template>
+            </el-table-column>
+            <el-table-column label="接管任务" min-width="250">
+                <template slot-scope="scope">
+                    <el-select v-model="scope.row.tasks" multiple collapse-tags allow-create filterable default-first-option size="mini" placeholder="选择或手动输入任务" style="width:100%">
+                        <el-option value="找货任务">找货任务</el-option>
+                        <el-option value="审批任务">审批任务</el-option>
+                    </el-select>
+                </template>
+            </el-table-column>
+            
+            <!-- >>>>>> 操作列 >>>>>> -->
+            <el-table-column label="操作" width="60" align="center">
+                <template slot-scope="scope">
+                    <el-button type="text" icon="el-icon-delete" style="color:#F56C6C" @click="removeRestRow(scope.$index)"></el-button>
+                </template>
+            </el-table-column>
+        </el-table>
+
+        <!-- B. 值班配置面板 -->
+        <div class="section-header" style="border-color:#67C23A; background:#f0f9eb;">
+            <span style="color:#67C23A"><i class="el-icon-user-solid"></i> 值班配置 (配置接管任务)</span>
+            <el-button size="mini" type="success" plain @click="addManualDuty" icon="el-icon-plus">新增接管安排</el-button>
+        </div>
+
+        <!-- >>> 2. 值班面板：批量操作栏 (还原截图) <<< -->
+        <div class="batch-toolbar">
+            <span class="batch-label">批量操作：</span>
+            <el-select v-model="dutyBatch.users" multiple collapse-tags clearable size="small" placeholder="统一被接管人" style="width:160px">
+                <el-option v-for="u in allUsers" :key="u" :label="u" :value="u"></el-option>
+            </el-select>
+            <el-select v-model="dutyBatch.tasks" multiple collapse-tags allow-create filterable default-first-option clearable size="small" placeholder="统一接管任务" style="width:200px">
+                <el-option value="找货任务">找货任务</el-option>
+                <el-option value="审批任务">审批任务</el-option>
+                <el-option value="临时事项">临时事项</el-option>
+            </el-select>
+            <el-button type="primary" plain size="small" icon="el-icon-document-copy" @click="handleDutyBatchApply">一键复用</el-button>
+            <span style="color:#909399; font-size:12px; margin-left: auto;">选中 {{dutySelection.length}} 行</span>
+        </div>
+
+        <el-table :data="finalDutyList" border size="small" ref="dutyTable" @selection-change="val => dutySelection=val" :span-method="dutySpanMethod">
+            <el-table-column type="selection" width="45"></el-table-column>
+            <el-table-column label="日期" width="130">
+                <template slot-scope="scope">
+                    <el-date-picker 
+                        v-model="scope.row.date" 
+                        type="date" 
+                        value-format="yyyy-MM-dd" 
+                        size="mini" 
+                        style="width:100%" 
+                        @focus="captureState(scope.row)"
+                        @change="handleDutyGroupUpdate(scope.row, 'date')">
+                    </el-date-picker>
+                </template>
+            </el-table-column>
+            <el-table-column label="值班人" width="110">
+                <template slot-scope="scope">
+                    <div style="text-align:center">
+                        <el-select 
+                            v-model="scope.row.manager" 
+                            size="mini" 
+                            style="margin-bottom:5px"
+                            @focus="captureState(scope.row)"
+                            @change="handleDutyGroupUpdate(scope.row, 'manager')">
+                            <el-option v-for="u in allUsers" :key="u" :label="u" :value="u"></el-option>
+                        </el-select>
+                        <el-button type="text" size="mini" icon="el-icon-plus" @click="splitDutyRow(scope.row)">添加</el-button>
+                    </div>
+                </template>
+            </el-table-column>
+            <el-table-column label="被接管人 (下拉多选)" min-width="200">
+                <template slot-scope="scope">
+                    <div class="cell-stack">
+                        <div v-if="isFirstOfDutyGroup(scope.$index) && getAutoData(scope.row).users.length" style="margin-bottom:2px;">
+                           <span v-for="u in getAutoData(scope.row).users" :key="u" class="auto-tag">自动:{{u}}</span>
+                        </div>
+                        <el-select v-model="scope.row.manualRestUsers" multiple size="mini" class="compact-select" placeholder="手动添加" @change="forceUpdateRow(scope.row)">
+                            <el-option v-for="u in allUsers" :key="u" :label="u" :value="u"></el-option>
+                        </el-select>
+                    </div>
+                </template>
+            </el-table-column>
+            <el-table-column label="接管任务 (下拉多选)" min-width="200">
+                <template slot-scope="scope">
+                   <div class="cell-stack">
+                        <div v-if="isFirstOfDutyGroup(scope.$index) && getAutoData(scope.row).tasks.length" style="margin-bottom:2px;">
+                           <span v-for="t in getAutoData(scope.row).tasks" :key="t" class="auto-tag">自动:{{t}}</span>
+                        </div>
+                        <el-select v-model="scope.row.manualTasks" multiple allow-create filterable default-first-option size="mini" class="compact-select" placeholder="手动添加" @change="forceUpdateRow(scope.row)">
+                            <el-option value="找货任务">找货任务</el-option>
+                            <el-option value="审批任务">审批任务</el-option>
+                        </el-select>
+                    </div>
+                </template>
+            </el-table-column>
+            <el-table-column width="50" align="center">
+                <template slot-scope="scope">
+                     <i class="el-icon-delete" style="color:#F56C6C;cursor:pointer" @click="removeDutyRow(scope.row)"></i>
+                </template>
+            </el-table-column>
+        </el-table>
+
+    </div>
+
+    <!-- 弹窗底部 -->
+    <span slot="footer" class="dialog-footer">
+        <el-button v-if="currentStep===2 && entryMode==='new'" @click="currentStep = 1">上一步</el-button>
+        <el-button @click="dialogVisible = false">取 消</el-button>
+        <el-button type="primary" v-if="currentStep === 2" @click="finish">完 成</el-button>
+    </span>
+  </el-dialog>
+
+</div>
+
+<script src="https://unpkg.com/vue@2/dist/vue.js"></script>
+<script src="https://unpkg.com/element-ui/lib/index.js"></script>
+
+<script>
+new Vue({
+  el: '#app',
+  data() {
+    return {
+      allUsers: ['张三', '李四', '王五', '赵六', '孙七', '张九'],
+      mainList: [
+        { id: 1, date: '2026-02-01', name: '张三', status: '值班' },
+        { id: 2, date: '2026-02-01', name: '李四', status: '休息' },
+        { id: 3, date: '2026-02-02', name: '王五', status: '值班' },
+        { id: 4, date: '2026-02-02', name: '赵六', status: '休息' },
+        // >>> 修改点：增加了张九，且初始状态为空闲，您可以改为'值班'来测试按钮置灰 <<<
+        { id: 5, date: '2026-02-03', name: '张九', status: '空闲' }
+      ],
+      listSelection: [],
+      dialogVisible: false,
+      currentStep: 1,
+      entryMode: 'new',
+      step1Form: { users: [], dateRange: [], type: 'duty' }, 
+      restList: [],
+      restSelection: [], // 新增：休息表选中项
+      restBatch: { manager: '', tasks: [] }, // 新增：休息表批量数据
+      
+      manualDutyRows: [],
+      dutySelection: [],
+      dutyBatch: { users: [], tasks: [] }, // 新增：值班表批量数据
+      
+      // >>> 新增：临时状态，用于记录修改前的数据，实现组联动 <<<
+      tempEditState: null 
+    };
+  },
+  computed: {
+    // >>> 计算属性：判断张九是否为空闲状态 <<<
+    isZhangJiuIdle() {
+        // 查找列表中名字为'张九'的记录
+        const jiuer = this.mainList.find(u => u.name === '张九');
+        // 如果存在且状态是空闲，则返回true
+        return jiuer && jiuer.status === '空闲';
+    },
+
+    dialogTitle() {
+        if(this.entryMode === 'batch') return '批量排班处理 (直接进入 Step 2)';
+        return this.currentStep === 1 ? '新增排班 (Step 1/2: 基础配置)' : '新增排班 (Step 2/2: 详细配置)';
+    },
+    finalDutyList() {
+        let list = JSON.parse(JSON.stringify(this.manualDutyRows));
+        this.restList.forEach(rest => {
+            if (rest.date && rest.manager) {
+                const exists = list.find(r => r.date === rest.date && r.manager === rest.manager);
+                if (!exists) {
+                    list.push({
+                         id: 'virt_' + rest.date + '_' + rest.manager,
+                         date: rest.date,
+                         manager: rest.manager,
+                         manualRestUsers: [],
+                         manualTasks: [],
+                         isVirtual: true
+                    });
+                }
+            }
+        });
+        // 修改排序逻辑：先按日期排，日期相同按值班人排。确保同一个人聚合在一起，span-method才能正确合并
+        return list.sort((a,b) => {
+            if (a.date !== b.date) return a.date > b.date ? 1 : -1;
+            if (a.manager !== b.manager) return a.manager > b.manager ? 1 : -1;
+            return 0;
+        });
+    }
+  },
+  methods: {
+    getStatusType(status) {
+        if(status === '休息') return 'danger';
+        if(status === '空闲') return 'info';
+        return 'success';
+    },
+    handleAddNew() {
+        this.entryMode = 'new';
+        this.currentStep = 1;
+        this.step1Form = { users: [], dateRange: [], type: 'duty' }; 
+        this.restList = [];
+        this.manualDutyRows = [];
+        this.dialogVisible = true;
+    },
+    handleBatchEntry() {
+        if(this.listSelection.length === 0) return;
+        this.entryMode = 'batch';
+        this.currentStep = 2;
+        this.restList = [];
+        this.manualDutyRows = [];
+        this.listSelection.forEach(row => {
+            if(row.status === '休息') {
+                this.restList.push({ date: row.date, name: row.name, manager: '', tasks: [] });
+            } else {
+                this.manualDutyRows.push({ id: Date.now() + Math.random(), date: row.date, manager: row.name, manualRestUsers: [], manualTasks: [] });
+            }
+        });
+        this.dialogVisible = true;
+    },
+    goToStep2() {
+        if (!this.step1Form.dateRange || this.step1Form.dateRange.length < 2) {
+             this.$message.warning("请选择日期范围");
+             return;
+        }
+        const dates = [this.step1Form.dateRange[0], this.step1Form.dateRange[1]]; 
+        if(this.step1Form.dateRange[0] === this.step1Form.dateRange[1]) dates.pop();
+
+        if (this.step1Form.type === 'rest') {
+            this.step1Form.users.forEach(u => {
+                dates.forEach(d => {
+                    this.restList.push({ date: d, name: u, manager: '', tasks: [] });
+                });
+            });
+        } else {
+            this.step1Form.users.forEach(u => {
+                dates.forEach(d => {
+                    this.manualDutyRows.push({ 
+                        id: Date.now() + Math.random(), 
+                        date: d, 
+                        manager: u, 
+                        manualRestUsers: [], 
+                        manualTasks: [] 
+                    });
+                });
+            });
+        }
+        this.currentStep = 2;
+    },
+    addManualDuty() {
+        this.manualDutyRows.push({ id: Date.now(), date: '', manager: '', manualRestUsers: [], manualTasks: [] });
+    },
+    addRestRow() {
+        this.restList.push({ date: '', name: '', manager: '', tasks: [] });
+    },
+    removeRestRow(index) {
+        this.restList.splice(index, 1);
+    },
+    removeDutyRow(row) {
+        if (row.isVirtual) {
+            this.$message.warning("这是根据上方休息表自动生成的关联行，请在上方删除对应的休息记录，此行将自动消失。");
+            return;
+        }
+        const idx = this.manualDutyRows.findIndex(r => r.id === row.id);
+        if(idx !== -1) this.manualDutyRows.splice(idx, 1);
+    },
+    forceUpdateRow(row) {
+        if(row.isVirtual) {
+            const newRow = { ...row, id: Date.now() + Math.random(), isVirtual: false };
+            this.manualDutyRows.push(newRow);
+        } else {
+            const idx = this.manualDutyRows.findIndex(r => r.id === row.id);
+            if(idx !== -1) this.$set(this.manualDutyRows, idx, row);
+        }
+    },
+    getAutoData(row) {
+        const matches = this.restList.filter(r => r.date === row.date && r.manager === row.manager);
+        let u = [], t = [];
+        matches.forEach(m => {
+            if(m.name && !u.includes(m.name)) u.push(m.name);
+            if(m.tasks) { m.tasks.forEach(task => { if(!t.includes(task)) t.push(task); }) }
+        });
+        return { users: u, tasks: t };
+    },
+    // >>> 新增：判断是否为同组的第一行 (用于只显示一次自动关联数据) <<<
+    isFirstOfDutyGroup(index) {
+        if (index === 0) return true;
+        const current = this.finalDutyList[index];
+        const prev = this.finalDutyList[index - 1];
+        if (!current || !prev) return true;
+        
+        // 如果日期或值班人不同，说明是新的一组，则是第一行
+        return current.date !== prev.date || current.manager !== prev.manager;
+    },
+    batchApply(type) {
+        if(!this.dutySelection.length) return;
+    },
+    // 核心优化：值班行变更处理 (虚拟转实体)
+    handleDutyChange(row) {
+        // 保留原有的虚拟转实体逻辑，具体业务逻辑统一移到 GroupUpdate 中处理
+        if (row.isVirtual) {
+            row.isVirtual = false;
+            row.id = Date.now() + Math.random();
+            this.manualDutyRows.push(row);
+        }
+    },
+    
+    // >>> 新增：编辑前捕获状态 <<<
+    captureState(row) {
+        // 深拷贝当前状态，用于后续比对
+        this.tempEditState = JSON.parse(JSON.stringify(row));
+    },
+
+    // >>> 新增：休息表组联动修改 <<<
+    handleRestGroupUpdate(row, field) {
+        if (!this.tempEditState) return;
+        const oldVal = this.tempEditState[field];
+        const newVal = row[field];
+        
+        // 如果值没变，或者不是同一组的关键字段，忽略
+        if (oldVal === newVal) return;
+
+        // 查找所有属于"旧组"的其他成员 (Date 和 Name 必须匹配旧状态)
+        const sameGroupRows = this.restList.filter(r => 
+            r.id !== row.id && 
+            r.date === this.tempEditState.date && 
+            r.name === this.tempEditState.name
+        );
+
+        if (sameGroupRows.length > 0) {
+            this.$confirm(`检测到该休息组有 ${sameGroupRows.length + 1} 条关联记录，是否同步修改？`, '联动提示', {
+                confirmButtonText: '全部同步',
+                cancelButtonText: '仅修改这一条',
+                type: 'warning'
+            }).then(() => {
+                sameGroupRows.forEach(r => {
+                    r[field] = newVal; // 同步修改
+                });
+                this.$message.success('已联动更新组内所有记录');
+            }).catch(() => {
+                this.$message.info('该记录已从原组中分离');
+            });
+        }
+        this.tempEditState = null;
+    },
+
+    // >>> 新增：值班表组联动修改 <<<
+    handleDutyGroupUpdate(row, field) {
+        // 1. 先处理虚拟转实体
+        this.handleDutyChange(row);
+
+        if (!this.tempEditState) return;
+        const oldVal = this.tempEditState[field];
+        const newVal = row[field];
+        
+        if (oldVal === newVal) return;
+
+        // 查找属于"旧组"的队友 (Date 和 Manager 匹配旧状态)
+        const sameGroupRows = this.manualDutyRows.filter(r => 
+            r.id !== row.id && 
+            r.date === this.tempEditState.date && 
+            r.manager === this.tempEditState.manager
+        );
+
+        if (sameGroupRows.length > 0) {
+            sameGroupRows.forEach(r => {
+                r[field] = newVal;
+            });
+            this.$message.success(`已自动同步修改同组的 ${sameGroupRows.length} 条记录`);
+        }
+        this.tempEditState = null;
+    },
+
+    // >>> 修改点：使用了新的、更干净的提交逻辑 <<<
+    finish() {
+        // === 1. 准备提交的数据 ===
+        
+        // A. 休息数据 (直接取用)
+        const payloadRest = this.restList.map(item => ({
+            date: item.date,
+            userName: item.name,
+            reliefManager: item.manager, 
+            handoverTasks: item.tasks    
+        }));
+
+        // B. 值班数据 (关键：聚合多行数据，将同一人同一天的多行记录合并为一条)
+        const dutyMap = new Map();
+
+        this.finalDutyList.forEach(row => {
+            if (!row.date || !row.manager) return;
+
+            const key = row.date + '_' + row.manager;
+            const autoData = this.getAutoData(row);
+            
+            if (!dutyMap.has(key)) {
+                dutyMap.set(key, {
+                    date: row.date,
+                    managerName: row.manager,
+                    managedUsers: new Set([...autoData.users, ...row.manualRestUsers]),
+                    dutyTasks: new Set([...autoData.tasks, ...row.manualTasks])
+                });
+            } else {
+                // 如果已存在（多行情况），合并数据
+                const existing = dutyMap.get(key);
+                autoData.users.forEach(u => existing.managedUsers.add(u));
+                row.manualRestUsers.forEach(u => existing.managedUsers.add(u));
+                
+                autoData.tasks.forEach(t => existing.dutyTasks.add(t));
+                row.manualTasks.forEach(t => existing.dutyTasks.add(t));
+            }
+        });
+
+        const payloadDuty = Array.from(dutyMap.values()).map(item => ({
+            date: item.date,
+            managerName: item.managerName,
+            managedUsers: Array.from(item.managedUsers),
+            dutyTasks: Array.from(item.dutyTasks)
+        }));
+
+        // 简单的校验逻辑示例
+        for (let rest of payloadRest) {
+            const conflict = payloadDuty.find(d => d.date === rest.date && d.managerName === rest.userName);
+            if (conflict) {
+                this.$message.error(`冲突警告：${rest.userName} 在 ${rest.date} 既被安排了休息，又是值班负责人！`);
+                return;
+            }
+        }
+
+        console.log("发送给后端的最终干净数据:", {
+            rest: payloadRest,
+            duty: payloadDuty
+        });
+        
+        this.$message.success('保存成功！数据已聚合清洗，并在控制台打印。');
+        this.dialogVisible = false;
+    },
+    focusSelect(event) {
+        // 辅助方法：点击添加按钮时，尝试聚焦前面的 select
+        try {
+            const btn = event.currentTarget;
+            const wrapper = btn.previousElementSibling;
+            if(wrapper) {
+                const input = wrapper.querySelector('input');
+                if(input) input.focus();
+            }
+        } catch(e) {}
+    },
+    
+    // >>> 新增功能：休息表-分单 (添加新行，复制日期和休息人) <<<
+    splitRestRow(index, row) {
+        // 在当前行后面插入一行
+        this.restList.splice(index + 1, 0, {
+            date: row.date,
+            name: row.name,   // 复制休息人 (比如李四)
+            manager: '',      // 清空接管人 (待填王六)
+            tasks: []         // 清空任务 (待填)
+        });
+        this.$message.success('已添加分流记录，请选择新的接管人');
+    },
+
+    // >>> 新增功能：值班表-加行 (添加新行，复制日期) <<<
+    splitDutyRow(row) {
+        // 添加一个新的手动值班行，并复制当前的 Manager
+        // 这样会被 span-method 自动归并到同一个合并单元格中
+        this.manualDutyRows.push({
+            id: Date.now() + Math.random(),
+            date: row.date,   // 复制日期
+            manager: row.manager, // 复制值班人 (关键修改：之前是置空，现在是复制)
+            manualRestUsers: [],
+            manualTasks: []
+        });
+        this.$message.success('已在该值班人名下添加新行');
+    },
+
+    // >>> 新增：休息表批量应用 <<<
+    handleRestBatchApply() {
+        if(this.restSelection.length === 0) {
+            return this.$message.warning("请先勾选需要填充的行");
+        }
+        this.restSelection.forEach(row => {
+            if(this.restBatch.manager) row.manager = this.restBatch.manager;
+            if(this.restBatch.tasks && this.restBatch.tasks.length > 0) {
+                // 合并去重
+                this.restBatch.tasks.forEach(t => {
+                    if(!row.tasks.includes(t)) row.tasks.push(t);
+                });
+            }
+        });
+        this.$message.success(`已批量更新 ${this.restSelection.length} 条休息记录`);
+    },
+
+    // >>> 修改：值班表批量应用 (改为按钮触发) <<<
+    handleDutyBatchApply() {
+        if(!this.dutySelection.length) {
+            return this.$message.warning("请先勾选需要填充的行");
+        }
+        
+        this.dutySelection.forEach(row => {
+            // 1. 确保是实体行
+            let targetRow = row.isVirtual ? null : this.manualDutyRows.find(r => r.id === row.id);
+            if (row.isVirtual) {
+                targetRow = { ...row, id: Date.now() + Math.random(), isVirtual: false };
+                this.manualDutyRows.push(targetRow);
+            }
+            
+            // 2. 数据填充
+            if (targetRow) {
+                if (this.dutyBatch.users && this.dutyBatch.users.length) {
+                    this.dutyBatch.users.forEach(u => {
+                        if(!targetRow.manualRestUsers.includes(u)) targetRow.manualRestUsers.push(u);
+                    });
+                }
+                if (this.dutyBatch.tasks && this.dutyBatch.tasks.length) {
+                    this.dutyBatch.tasks.forEach(t => {
+                        if(!targetRow.manualTasks.includes(t)) targetRow.manualTasks.push(t);
+                    });
+                }
+            }
+        });
+        
+        this.$message.success(`已批量更新 ${this.dutySelection.length} 条值班记录`);
+        this.$refs.dutyTable.clearSelection();
+    },
+
+    // >>> 新增：单元格合并逻辑 (用于实现"同日期/同人"视觉合并) <<<
+    calcSpan(list, row, rowIndex, columnIndex, prop, dependencies = []) {
+        // 辅助函数：判断两行是否属于同一组
+        const isSameGroup = (r1, r2) => {
+             if (r1[prop] !== r2[prop]) return false;
+             for (let dep of dependencies) {
+                 if (r1[dep] !== r2[dep]) return false;
+             }
+             return true;
+        };
+
+        // 如果当前行和上一行相同，则被合并（隐身）
+        if (rowIndex > 0 && isSameGroup(row, list[rowIndex - 1])) {
+            return { rowspan: 0, colspan: 0 };
+        } else {
+            // 否则，向下寻找有多少行是相同的（计算高度）
+            let rowspan = 1;
+            for (let i = rowIndex + 1; i < list.length; i++) {
+                if (isSameGroup(row, list[i])) {
+                    rowspan++;
+                } else {
+                    break;
+                }
+            }
+            return { rowspan, colspan: 1 };
+        }
+    },
+
+    restSpanMethod({ row, column, rowIndex, columnIndex }) {
+        // 休息表列索引：0=Selection, 1=Date, 2=Name(休息人), 3=Manager...
+        
+        // 0. 合并复选框 (跟休息人保持一致)
+        if (columnIndex === 0) {
+             return this.calcSpan(this.restList, row, rowIndex, columnIndex, 'name', ['date']);
+        }
+        // 1. 合并日期列
+        if (columnIndex === 1) {
+            return this.calcSpan(this.restList, row, rowIndex, columnIndex, 'date');
+        }
+        // 2. 合并休息人列 (必须要日期也相同)
+        if (columnIndex === 2) {
+             return this.calcSpan(this.restList, row, rowIndex, columnIndex, 'name', ['date']);
+        }
+    },
+
+    dutySpanMethod({ row, column, rowIndex, columnIndex }) {
+        // 值班表列索引：0=Selection, 1=Date, 2=Manager...
+        
+        // 0. 合并复选框 (跟值班人保持一致)
+        if (columnIndex === 0) {
+            return this.calcSpan(this.finalDutyList, row, rowIndex, columnIndex, 'manager', ['date']);
+        }
+        // 1. 合并日期列
+        if (columnIndex === 1) {
+            return this.calcSpan(this.finalDutyList, row, rowIndex, columnIndex, 'date');
+        }
+        // 2. 合并值班人列 (需日期也相同)
+        if (columnIndex === 2) {
+            return this.calcSpan(this.finalDutyList, row, rowIndex, columnIndex, 'manager', ['date']);
+        }
+    }
+  }
+})
+</script>
+</body>
+</html><!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>智能排班完整流程演示</title>
+  <!-- 引入样式 -->
+  <link rel="stylesheet" href="https://unpkg.com/element-ui/lib/theme-chalk/index.css">
+  <style>
+    body { background-color: #f0f2f5; font-family: "Helvetica Neue", Helvetica, sans-serif; padding: 20px; }
+    #app { max-width: 1200px; margin: 0 auto; background: #fff; padding: 20px; border-radius: 8px; box-shadow: 0 2px 12px 0 rgba(0,0,0,0.1); }
+    
+    .main-list-header { display: flex; justify-content: space-between; margin-bottom: 20px; padding-bottom: 20px; border-bottom: 1px solid #eee; }
+    .wizard-step-1 { padding: 20px; text-align: center; }
+    .step-icon { font-size: 48px; color: #409EFF; margin-bottom: 20px; }
+    
+    .section-header { 
+        background: #f5f7fa; padding: 10px 15px; border-left: 4px solid #409EFF; 
+        margin: 15px 0 10px; font-weight: bold; display: flex; justify-content: space-between; align-items: center;
+    }
+    
+    /* 批量复用工具栏样式 */
+    .batch-toolbar {
+        background: #fdfdfd; 
+        border: 1px solid #ebeef5; 
+        padding: 10px 15px; 
+        margin-bottom: 10px; 
+        display: flex; 
+        align-items: center; 
+        gap: 10px;
+    }
+    .batch-label { font-size: 14px; color: #606266; font-weight: bold; }
+    
+    .cell-stack { display: flex; flex-direction: column; gap: 4px; }
+    .auto-tag { font-size: 12px; background: #f0f9eb; color: #67C23A; border: 1px solid #e1f3d8; padding: 0 4px; border-radius: 2px; display: inline-block; width: fit-content; }
+    .compact-select { width: 100%; }
+    .compact-select .el-input__inner { height: 28px; line-height: 28px; }
+    .compact-select .el-input__icon { line-height: 28px; }
+    
+    .disabled-tip { color: #909399; font-size: 12px; margin-right: 10px; }
+  </style>
+</head>
+<body>
+
+<div id="app">
+  <!-- === 主页面 === -->
+  <div class="main-list-header">
+    <h3><i class="el-icon-s-grid"></i> 排班管理列表</h3>
+    <div>
+      <!-- >>> 修改点：增加了张九状态判断 <<< -->
+      <el-tooltip :content="!isZhangJiuIdle ? '只有当张九处于空闲状态时，才允许新增排班' : '开始新的排班流程'" placement="top">
+         <span style="margin-right: 10px;">
+            <el-button type="primary" icon="el-icon-plus" :disabled="!isZhangJiuIdle" @click="handleAddNew">新增排班 (Step 1 -> 2)</el-button>
+         </span>
+      </el-tooltip>
+      
+      <el-button type="warning" icon="el-icon-magic-stick" :disabled="listSelection.length===0" @click="handleBatchEntry">列表批量入口 (直接进 Step 2)</el-button>
+    </div>
+  </div>
+
+  <el-alert title="演示说明：列表中增加了'张九'。你可以尝试修改代码中张九的状态来测试新增按钮的置灰逻辑。" type="info" style="margin-bottom:10px;" :closable="false"></el-alert>
+  
+  <el-table :data="mainList" border @selection-change="val => listSelection = val">
+    <el-table-column type="selection" width="50"></el-table-column>
+    <el-table-column prop="date" label="日期" width="120"></el-table-column>
+    <el-table-column prop="name" label="姓名" width="100"></el-table-column>
+    <el-table-column prop="status" label="当前状态">
+        <template slot-scope="scope">
+            <el-tag :type="getStatusType(scope.row.status)">{{scope.row.status}}</el-tag>
+        </template>
+    </el-table-column>
+  </el-table>
+
+
+  <!-- === 弹窗 === -->
+  <el-dialog :title="dialogTitle" :visible.sync="dialogVisible" width="90%" top="5vh" :close-on-click-modal="false">
+    
+    <!-- STEP 1 -->
+    <div v-if="currentStep === 1" class="wizard-step-1">
+      <div class="step-icon"><i class="el-icon-date"></i></div>
+      <el-form :model="step1Form" label-width="100px" style="width: 500px; margin: 0 auto; text-align: left;">
          <el-form-item label="采购员">
             <el-select v-model="step1Form.users" multiple placeholder="请选择人员" style="width:100%">
                <el-option v-for="u in allUsers" :key="u" :label="u" :value="u"></el-option>
@@ -665,3 +1416,4 @@ new Vue({
 </script>
 </body>
 </html>
+
