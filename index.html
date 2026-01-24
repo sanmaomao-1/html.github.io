@@ -296,7 +296,7 @@ new Vue({
                 grouped[row.date] = {
                     id: row.id,
                     date: row.date,
-                    managers: [row.manager], // Array of managers
+                    managers: row.manager ? [row.manager] : [], // Array of managers, filter empty
                     manualRestUsers: [...(row.manualRestUsers || [])],
                     manualTasks: [...(row.manualTasks || [])],
                     isVirtual: row.isVirtual,
@@ -306,8 +306,8 @@ new Vue({
                 // Merge with existing entry for this date
                 const existing = grouped[row.date];
                 
-                // Add manager if not already present
-                if (row.manager && !existing.managers.includes(row.manager)) {
+                // Add manager if not already present and not empty
+                if (row.manager && row.manager.trim() && !existing.managers.includes(row.manager)) {
                     existing.managers.push(row.manager);
                 }
                 
@@ -409,7 +409,7 @@ new Vue({
         this.currentStep = 2;
     },
     addManualDuty() {
-        this.manualDutyRows.push({ id: Date.now(), date: '', manager: '', manualRestUsers: [], manualTasks: [] });
+        this.manualDutyRows.push({ id: Date.now() + Math.random(), date: '', manager: '', manualRestUsers: [], manualTasks: [] });
     },
     addRestRow() {
         this.restList.push({ date: '', name: '', manager: '', tasks: [] });
@@ -562,8 +562,8 @@ new Vue({
             const finalUsers = Array.from(new Set([...autoData.users, ...row.manualRestUsers]));
             const finalTasks = Array.from(new Set([...autoData.tasks, ...row.manualTasks]));
 
-            // Handle both merged and non-merged rows
-            const managers = row.managers || [row.manager];
+            // Handle both merged and non-merged rows, filter out empty values
+            const managers = (row.managers || [row.manager]).filter(m => m && m.trim());
 
             return {
                 date: row.date,
