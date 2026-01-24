@@ -436,7 +436,6 @@ new Vue({
             }
             
             // 添加值班人
-            // 添加值班人
             if (row.manager) {
                 dutyByDate[row.date].managers.add(row.manager);
             }
@@ -457,7 +456,7 @@ new Vue({
 
         // 简单的校验逻辑示例
         for (let rest of payloadRest) {
-            const conflict = payloadDuty.find(d => d.date === rest.date && Array.isArray(d.managerNames) && d.managerNames.includes(rest.userName));
+            const conflict = payloadDuty.find(d => d.date === rest.date && d.managerNames.includes(rest.userName));
             if (conflict) {
                 this.$message.error(`冲突警告：${rest.userName} 在 ${rest.date} 既被安排了休息，又是值班负责人！`);
                 return;
