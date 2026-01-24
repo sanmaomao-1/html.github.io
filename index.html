@@ -419,23 +419,45 @@ new Vue({
             handoverTasks: item.tasks    
         }));
 
-        // B. 值班数据 (关键：将“虚拟”和“手动”融合为最终结果)
-        const payloadDuty = this.finalDutyList.map(row => {
+        // B. 值班数据 (关键：将"虚拟"和"手动"融合为最终结果，并合并同一天的数据)
+        const dutyByDate = {};
+        this.finalDutyList.forEach(row => {
             const autoData = this.getAutoData(row);
             const finalUsers = Array.from(new Set([...autoData.users, ...row.manualRestUsers]));
             const finalTasks = Array.from(new Set([...autoData.tasks, ...row.manualTasks]));
 
-            return {
-                date: row.date,
-                managerName: row.manager,
-                managedUsers: finalUsers,
-                dutyTasks: finalTasks
-            };
+            if (!dutyByDate[row.date]) {
+                dutyByDate[row.date] = {
+                    date: row.date,
+                    managers: [],
+                    managedUsers: new Set(),
+                    dutyTasks: new Set()
+                };
+            }
+            
+            // 添加值班人
+            if (row.manager && !dutyByDate[row.date].managers.includes(row.manager)) {
+                dutyByDate[row.date].managers.push(row.manager);
+            }
+            
+            // 合并被接管人
+            finalUsers.forEach(u => dutyByDate[row.date].managedUsers.add(u));
+            
+            // 合并接管任务
+            finalTasks.forEach(t => dutyByDate[row.date].dutyTasks.add(t));
         });
+
+        // 转换为数组格式
+        const payloadDuty = Object.values(dutyByDate).map(item => ({
+            date: item.date,
+            managerNames: item.managers,  // 改为复数形式，支持多个值班人
+            managedUsers: Array.from(item.managedUsers),
+            dutyTasks: Array.from(item.dutyTasks)
+        }));
 
         // 简单的校验逻辑示例
         for (let rest of payloadRest) {
-            const conflict = payloadDuty.find(d => d.date === rest.date && d.managerName === rest.userName);
+            const conflict = payloadDuty.find(d => d.date === rest.date && d.managerNames.includes(rest.userName));
             if (conflict) {
                 this.$message.error(`冲突警告：${rest.userName} 在 ${rest.date} 既被安排了休息，又是值班负责人！`);
                 return;
