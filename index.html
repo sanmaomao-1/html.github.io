@@ -19,6 +19,7 @@
         margin: 15px 0 10px; font-weight: bold; display: flex; justify-content: space-between; align-items: center;
     }
     
+    /* 批量复用工具栏样式 */
     .batch-toolbar {
         background: #e6f7ff; border: 1px solid #91d5ff; padding: 8px 15px; 
         border-radius: 4px; margin-bottom: 10px; display: flex; align-items: center; gap: 10px;
@@ -29,6 +30,8 @@
     .compact-select { width: 100%; }
     .compact-select .el-input__inner { height: 28px; line-height: 28px; }
     .compact-select .el-input__icon { line-height: 28px; }
+    
+    .disabled-tip { color: #909399; font-size: 12px; margin-right: 10px; }
   </style>
 </head>
 <body>
@@ -38,12 +41,18 @@
   <div class="main-list-header">
     <h3><i class="el-icon-s-grid"></i> 排班管理列表</h3>
     <div>
-      <el-button type="primary" icon="el-icon-plus" @click="handleAddNew">新增排班 (Step 1 -> 2)</el-button>
+      <!-- >>> 修改点：增加了张九状态判断 <<< -->
+      <el-tooltip :content="!isZhangJiuIdle ? '只有当张九处于空闲状态时，才允许新增排班' : '开始新的排班流程'" placement="top">
+         <span style="margin-right: 10px;">
+            <el-button type="primary" icon="el-icon-plus" :disabled="!isZhangJiuIdle" @click="handleAddNew">新增排班 (Step 1 -> 2)</el-button>
+         </span>
+      </el-tooltip>
+      
       <el-button type="warning" icon="el-icon-magic-stick" :disabled="listSelection.length===0" @click="handleBatchEntry">列表批量入口 (直接进 Step 2)</el-button>
     </div>
   </div>
 
-  <el-alert title="请先勾选下方列表，再点击右上角'列表批量入口'体验跳过步骤一的效果" type="info" style="margin-bottom:10px;" :closable="false"></el-alert>
+  <el-alert title="演示说明：列表中增加了'张九'。你可以尝试修改代码中张九的状态来测试新增按钮的置灰逻辑。" type="info" style="margin-bottom:10px;" :closable="false"></el-alert>
   
   <el-table :data="mainList" border @selection-change="val => listSelection = val">
     <el-table-column type="selection" width="50"></el-table-column>
@@ -51,7 +60,7 @@
     <el-table-column prop="name" label="姓名" width="100"></el-table-column>
     <el-table-column prop="status" label="当前状态">
         <template slot-scope="scope">
-            <el-tag :type="scope.row.status==='休息'?'danger':'success'">{{scope.row.status}}</el-tag>
+            <el-tag :type="getStatusType(scope.row.status)">{{scope.row.status}}</el-tag>
         </template>
     </el-table-column>
   </el-table>
@@ -129,13 +138,12 @@
                 </template>
             </el-table-column>
             
-            <!-- >>>>>> 新增的操作列 >>>>>> -->
+            <!-- >>>>>> 操作列 >>>>>> -->
             <el-table-column label="操作" width="60" align="center">
                 <template slot-scope="scope">
                     <el-button type="text" icon="el-icon-delete" style="color:#F56C6C" @click="removeRestRow(scope.$index)"></el-button>
                 </template>
             </el-table-column>
-            <!-- <<<<<<<<<<<<<<<<<<<<<<<< -->
         </el-table>
 
         <!-- B. 值班配置面板 -->
@@ -144,6 +152,7 @@
             <el-button size="mini" type="success" plain @click="addManualDuty">+ 新增值班行</el-button>
         </div>
 
+        <!-- >>>>>> 一键复用功能 (批量工具栏) >>>>>> -->
         <div class="batch-toolbar" v-if="dutySelection.length > 0">
             <span style="font-size:12px; font-weight:bold; color:#409EFF">
                 <i class="el-icon-edit"></i> 批量填充 (已选 {{dutySelection.length}} 行):
@@ -158,6 +167,7 @@
             </el-select>
             <el-button type="text" size="mini" @click="$refs.dutyTable.clearSelection()">取消</el-button>
         </div>
+        <!-- <<<<<<<<<<<<<<<<<<<<<<<<< -->
 
         <el-table :data="finalDutyList" border size="small" ref="dutyTable" @selection-change="val => dutySelection=val">
             <el-table-column type="selection" width="45"></el-table-column>
@@ -225,12 +235,14 @@ new Vue({
   el: '#app',
   data() {
     return {
-      allUsers: ['张三', '李四', '王五', '赵六', '孙七'],
+      allUsers: ['张三', '李四', '王五', '赵六', '孙七', '张九'],
       mainList: [
         { id: 1, date: '2026-02-01', name: '张三', status: '值班' },
         { id: 2, date: '2026-02-01', name: '李四', status: '休息' },
         { id: 3, date: '2026-02-02', name: '王五', status: '值班' },
-        { id: 4, date: '2026-02-02', name: '赵六', status: '休息' }
+        { id: 4, date: '2026-02-02', name: '赵六', status: '休息' },
+        // >>> 修改点：增加了张九，且初始状态为空闲，您可以改为'值班'来测试按钮置灰 <<<
+        { id: 5, date: '2026-02-03', name: '张九', status: '空闲' }
       ],
       listSelection: [],
       dialogVisible: false,
@@ -244,6 +256,14 @@ new Vue({
     };
   },
   computed: {
+    // >>> 计算属性：判断张九是否为空闲状态 <<<
+    isZhangJiuIdle() {
+        // 查找列表中名字为'张九'的记录
+        const jiuer = this.mainList.find(u => u.name === '张九');
+        // 如果存在且状态是空闲，则返回true
+        return jiuer && jiuer.status === '空闲';
+    },
+
     dialogTitle() {
         if(this.entryMode === 'batch') return '批量排班处理 (直接进入 Step 2)';
         return this.currentStep === 1 ? '新增排班 (Step 1/2: 基础配置)' : '新增排班 (Step 2/2: 详细配置)';
@@ -269,6 +289,11 @@ new Vue({
     }
   },
   methods: {
+    getStatusType(status) {
+        if(status === '休息') return 'danger';
+        if(status === '空闲') return 'info';
+        return 'success';
+    },
     handleAddNew() {
         this.entryMode = 'new';
         this.currentStep = 1;
@@ -324,17 +349,12 @@ new Vue({
     addManualDuty() {
         this.manualDutyRows.push({ id: Date.now(), date: '', manager: '', manualRestUsers: [], manualTasks: [] });
     },
-    
-    // >>> 新增：手动添加休息行（万一用户想在Step2追加）
     addRestRow() {
         this.restList.push({ date: '', name: '', manager: '', tasks: [] });
     },
-
-    // >>> 新增：删除休息行
     removeRestRow(index) {
         this.restList.splice(index, 1);
     },
-
     removeDutyRow(row) {
         if (row.isVirtual) {
             this.$message.warning("这是根据上方休息表自动生成的关联行，请在上方删除对应的休息记录，此行将自动消失。");
@@ -386,8 +406,48 @@ new Vue({
         this.batchForm.addTasks = [];
         this.$refs.dutyTable.clearSelection();
     },
+
+    // >>> 修改点：使用了新的、更干净的提交逻辑 <<<
     finish() {
-        this.$message.success('保存成功！数据已提交。');
+        // === 1. 准备提交的数据 ===
+        
+        // A. 休息数据 (直接取用)
+        const payloadRest = this.restList.map(item => ({
+            date: item.date,
+            userName: item.name,
+            reliefManager: item.manager, 
+            handoverTasks: item.tasks    
+        }));
+
+        // B. 值班数据 (关键：将“虚拟”和“手动”融合为最终结果)
+        const payloadDuty = this.finalDutyList.map(row => {
+            const autoData = this.getAutoData(row);
+            const finalUsers = Array.from(new Set([...autoData.users, ...row.manualRestUsers]));
+            const finalTasks = Array.from(new Set([...autoData.tasks, ...row.manualTasks]));
+
+            return {
+                date: row.date,
+                managerName: row.manager,
+                managedUsers: finalUsers,
+                dutyTasks: finalTasks
+            };
+        });
+
+        // 简单的校验逻辑示例
+        for (let rest of payloadRest) {
+            const conflict = payloadDuty.find(d => d.date === rest.date && d.managerName === rest.userName);
+            if (conflict) {
+                this.$message.error(`冲突警告：${rest.userName} 在 ${rest.date} 既被安排了休息，又是值班负责人！`);
+                return;
+            }
+        }
+
+        console.log("发送给后端的最终干净数据:", {
+            rest: payloadRest,
+            duty: payloadDuty
+        });
+        
+        this.$message.success('保存成功！数据已清洗并在控制台打印。');
         this.dialogVisible = false;
     }
   }
